@@ -1,0 +1,151 @@
+#include "KeypadToLCDdefinitions.h"
+#include "KeypadToLCD.h"
+
+// LCD information:
+// -Has two 8-bit registers, an instruction (IR) and a data (DR) register
+// -IR: stores instruction code and address information
+// -DR: temporarily stores data to be written or read from DDRAM or CGRAM
+
+// these are the current gpios that I have connected to the keypad
+
+void GPIO_INIT(void) {
+// Assign rows as open-drain outputs
+    // P3.3 - keypad position 8
+    *(volatile uint32_t *) 0x48028310 &= ~(0xF8000000); // clear bits 31-27
+    *(volatile uint32_t *) 0x48028310 |= 0xC0000000; // P3_IOCR0 as open-drain output
+    *(volatile uint32_t *) 0x48028300 |= (1 << 3); // initialize P3.3 to HIGH (1) so it starts idle/floating (because of open-drain)
+
+    // P0.8 - keypad position 7
+    *(volatile uint32_t *) 0x48028018 &= ~(0x000000F8); // clear bits 7-3
+    *(volatile uint32_t *) 0x48028018 |= 0x000000C0; // P0_IOCR8 as open-drain output
+    *(volatile uint32_t *) 0x48028000 |= (1 << 8); // initialize P0.8 to HIGH (1) so it starts idle/floating (because of open-drain)
+
+    // P6.0 - keypad position 6
+    *(volatile uint32_t *) 0x48028610 &= ~(0x000000F8); // clear bits 7-3
+    *(volatile uint32_t *) 0x48028610 |= 0x000000C0; // P6_IOCR0 as open-drain output 
+    *(volatile uint32_t *) 0x48028600 |= (1 << 0); // initialize P6.0 to HIGH (1) so it starts idle/floating (because of open-drain)
+
+    // P6.2 - keypad position 5
+    *(volatile uint32_t *) 0x48028610 &= ~(0x00F80000); // clear bits 23-19
+    *(volatile uint32_t *) 0x48028610 |= 0x00C00000; // P6_IOCR0 as open-drain output
+    *(volatile uint32_t *) 0x48028600 |= (1 << 2); // initialize P6.0 to HIGH (1) so it starts idle/floating (because of open-drain)
+
+// assign columns as pull-up inputs
+    // P6.1 - keypad position 4
+    *(volatile uint32_t *) 0x48028610 &= ~(0x0000F800); // clear bits 15-11
+    *(volatile uint32_t *) 0x48028610 |= 0x00001000; // P6_IOCR0 as input pull-up
+
+    // P6.6 - keypad position 3
+    *(volatile uint32_t *) 0x48028614 &= ~(0x00F80000); // clear bits 23-19
+    *(volatile uint32_t *) 0x48028614 |= 0x00100000; // P6_IOCR0 as input pull-up
+
+    // P5.0 - keypad position 2
+    *(volatile uint32_t *) 0x48028510 &= ~(0x000000F8); // clear bits 7-3
+    *(volatile uint32_t *) 0x48028510 |= 0x00000010; // P5_IOCR0 as input pull-up
+
+    // P5.2 - keypad position 1
+    *(volatile uint32_t *) 0x48028510 &= ~(0x00F80000); // clear bits 23-19
+    *(volatile uint32_t *) 0x48028510 |= 0x00100000; // P5_IOCR0 as input pull-up
+
+// LCD Pins:
+    // P0.0 = D0
+    // P0.1 = D1
+    // P0.2 = D2
+    // P0.3 = D3
+    // P0.4 = D4
+    // P0.5 = D5
+    // P0.6 = D6
+    // P0.7 = D7
+    // P3.1 = E
+    // P3.2 = RS
+
+    // configure data pins first
+    // Configure P0.0 - P0.3 (D0-D3) as Push-Pull Outputs (0x80 per pin)
+    *(volatile uint32_t *) 0x48028010 = 0x80808080; // P0_IOCR0
+
+    // Configure P0.4 - P0.7 (D4-D7) as Push-Pull Outputs (0x80 per pin)
+    *(volatile uint32_t *) 0x48028014 = 0x80808080; // P0_IOCR4
+
+    // Initialize P0.0 - P0.7 to LOW (0) without disturbing P0.8 (keypad)
+    *(volatile uint32_t *) 0x48028000 &= ~(0x000000FF); // P0_OUT
+
+    // configure RS and E pins
+    *(volatile uint32_t *) 0x48028310 &= ~(0x00F8F800); // clear bits 23-19 and 15-11
+    *(volatile uint32_t *) 0x48028310 |= 0x00808000; // set as push-pull outputs
+    *(volatile uint32_t *) 0x48028300 &= ~((1 << 1) | (1 << 2)); // P3_OUT: Initialize E & RS LOW (keeps P3.3 intact)
+
+}
+
+static void LCD_WriteBus(uint8_t data) {
+    // Clear lower 8 bits of P0_OUT and write 'data' without touching P0.8
+    *(volatile uint32_t *) 0x48028000 = (*(volatile uint32_t *) 0x48028000 & ~0xFF) | data;
+}
+
+void delay_ms(uint32_t ms) {
+    for (volatile uint32_t i = 0; i < ms * 40000; i++) ;
+}
+
+// This function allows for the data on the data pins to be read
+static void LCD_PulseEnable(void) {
+    *(volatile uint32_t *) 0x48028300 |= (1 << 1);  // P3.1 (E) HIGH
+    delay_ms(1);
+    // reads data on falling edge
+    *(volatile uint32_t *) 0x48028300 &= ~(1 << 1); // P3.1 (E) LOW
+    delay_ms(1);
+}
+
+void LCD_SendCommand(uint8_t cmd) {
+    *(volatile uint32_t *) 0x48028300 &= ~(1 << 2); // P3.2 (RS) LOW = Command
+    LCD_WriteBus(cmd);
+    LCD_PulseEnable();
+}
+
+void LCD_SendData(char data) {
+    *(volatile uint32_t *) 0x48028300 |= (1 << 2);  // P3.2 (RS) HIGH = Data
+    LCD_WriteBus((uint8_t)data);
+    LCD_PulseEnable();
+}
+
+void LCD_Init(void) {
+    delay_ms(50);          // Wait for LCD power-up
+    LCD_SendCommand(0x38); // 8-bit mode, 2 lines, 5x8 font
+    delay_ms(5); 
+    LCD_SendCommand(0x38); // 8-bit mode, 2 lines, 5x8 font
+    delay_ms(5); 
+    LCD_SendCommand(0x38); // 8-bit mode, 2 lines, 5x8 font
+    delay_ms(1); 
+    LCD_SendCommand(0x0E); // Display ON, Cursor OFF (use 0x0E to show cursor)
+    LCD_SendCommand(0x06); // Auto-increment cursor right
+    LCD_SendCommand(0x01); // Clear display
+    delay_ms(5);           // Extra delay for Clear Display
+}
+
+/*void LCD_Conversion(void) {
+    // Check if first column (P6.1) is pressed
+    uint32_t Keypad_pos4 = *(volatile uint32_t *) 0x48028624; // read input register 
+    Keypad_pos4 = (0x00000002 & Keypad_pos4) >> 1;
+    if (Keypad_pos4 == 0) {
+        // button is pressed
+    }
+
+    // Check if second column (P6.6) is pressed
+    uint32_t Keypad_pos3 = *(volatile uint32_t *) 0x48028624; // read input register 
+    Keypad_pos3 = (0x00000040 & Keypad_pos3) >> 6;
+    if (Keypad_pos3 == 0) {
+        // button is pressed
+    }
+
+    // Check if third column (P5.0) is pressed
+    uint32_t Keypad_pos2 = *(volatile uint32_t *) 0x48028524; // read input register 
+    Keypad_pos2 = (0x00000001 & Keypad_pos2) >> 0;
+    if (Keypad_pos2 == 0) {
+        // button is pressed
+    }
+
+    // Check if fourth column (P5.2) is pressed 
+    uint32_t Keypad_pos1 = *(volatile uint32_t *) 0x48028524; // read input register 
+    Keypad_pos1 = (0x00000004 & Keypad_pos1) >> 2;
+    if (Keypad_pos1 == 0) {
+        // button is pressed
+    }
+} */
