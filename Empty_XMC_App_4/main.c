@@ -43,7 +43,7 @@
 
 int main(void)
 {
-    cy_rslt_t result;
+   cy_rslt_t result;
 
     /* Initialize the device and board peripherals */
     result = cybsp_init();
@@ -55,8 +55,20 @@ int main(void)
     GPIO_INIT();
     LCD_Init();
 
-    LCD_SendData('H');
+    LCD_SendData('M');
     LCD_SendData('I');
+    LCD_SendData('L');
+    LCD_SendData('E');
+    LCD_SendData('S');
+    LCD_SendData('T');
+    LCD_SendData('O');
+    LCD_SendData('N');
+    LCD_SendData('E');
+    LCD_SendData(' ');
+    LCD_SendData('T');
+    LCD_SendData('W');
+    LCD_SendData('O');
+
 
     while (1) {
     }

@@ -1,5 +1,5 @@
-#ifndef KEYPADTOLCD_H
-#define KEYPADTOLCD_H
+#ifndef KeypadToLCD_H
+#define KeypadToLCD_H
 
 #include <stdint.h>
 

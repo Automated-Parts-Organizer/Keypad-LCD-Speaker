@@ -9,6 +9,10 @@
 // these are the current gpios that I have connected to the keypad
 
 void GPIO_INIT(void) {
+
+// P0_HWSEL: give P0.7 (bits 15:14) and P0.8 (bits 17:16) back to software GPIO
+*(volatile uint32_t *) 0x48028074 &= ~(0x0003C000); // thanks you claude if this works
+
 // Assign rows as open-drain outputs
     // P3.3 - keypad position 8
     *(volatile uint32_t *) 0x48028310 &= ~(0xF8000000); // clear bits 31-27
@@ -82,16 +86,16 @@ static void LCD_WriteBus(uint8_t data) {
 }
 
 void delay_ms(uint32_t ms) {
-    for (volatile uint32_t i = 0; i < ms * 40000; i++) ;
+    for (volatile uint32_t i = 0; i < ms * 50000; i++);
 }
 
 // This function allows for the data on the data pins to be read
 static void LCD_PulseEnable(void) {
     *(volatile uint32_t *) 0x48028300 |= (1 << 1);  // P3.1 (E) HIGH
-    delay_ms(1);
+    delay_ms(5);
     // reads data on falling edge
     *(volatile uint32_t *) 0x48028300 &= ~(1 << 1); // P3.1 (E) LOW
-    delay_ms(1);
+    delay_ms(5);
 }
 
 void LCD_SendCommand(uint8_t cmd) {
@@ -107,17 +111,23 @@ void LCD_SendData(char data) {
 }
 
 void LCD_Init(void) {
-    delay_ms(50);          // Wait for LCD power-up
-    LCD_SendCommand(0x38); // 8-bit mode, 2 lines, 5x8 font
-    delay_ms(5); 
-    LCD_SendCommand(0x38); // 8-bit mode, 2 lines, 5x8 font
-    delay_ms(5); 
-    LCD_SendCommand(0x38); // 8-bit mode, 2 lines, 5x8 font
-    delay_ms(1); 
-    LCD_SendCommand(0x0E); // Display ON, Cursor OFF (use 0x0E to show cursor)
-    LCD_SendCommand(0x06); // Auto-increment cursor right
-    LCD_SendCommand(0x01); // Clear display
-    delay_ms(5);           // Extra delay for Clear Display
+    delay_ms(50);          // Wait > 40ms after VDD > 2.7V (or > 15ms after 4.5V)
+    
+// Function Set: 0 0 1 DL N F x x -> DL=1 (8-bit), N=1 (2 lines), F=0 (5x8)
+    LCD_SendCommand(0x38);
+    delay_ms(5);
+    LCD_SendCommand(0x38);     // sending it more than once is the "wake-up" ritual many controllers want
+    delay_ms(1);
+    LCD_SendCommand(0x38);
+
+    // Display ON/OFF: 0 0 0 0 1 D C B -> D=1 display on, C=1 cursor, B=1 blink
+    LCD_SendCommand(0x0F);     // use 0x0C once it works if you don't want the blinking cursor
+
+    LCD_SendCommand(0x01);     // Clear Display (needs 1.53 ms)
+    delay_ms(2);
+
+    // Entry Mode: 0 0 0 0 0 1 I/D SH -> I/D=1 (cursor moves right), SH=0
+    LCD_SendCommand(0x06); 
 }
 
 /*void LCD_Conversion(void) {
