@@ -128,6 +128,8 @@ void LCD_Init(void) {
 
     // Entry Mode: 0 0 0 0 0 1 I/D SH -> I/D=1 (cursor moves right), SH=0
     LCD_SendCommand(0x06); 
+
+
 }
 
 // keymap for keypad:
@@ -189,4 +191,104 @@ void LCD_SetCursor(uint8_t row, uint8_t col) {
     // 8-bit address format row 2: 0xC0 - 0xCF
     uint8_t address = (row == 0) ? (0x80 + col) : (0xC0 + col);
     LCD_SendCommand(address);
+}
+
+       // program psedo code
+    // 6 different containers - container has a specific inventory screen setup
+    //   - each has default number of boxes to start with, load cell will update inventory live
+    // sequence of events:
+    // 1. user gets asked which box they want 1-6 - "Which box _? (1-6)" - use 1-6 on keypad
+    // 2. ask user if they're sure yes/no "are you sure?" "y/n" - go to step 3 if yes and back to step 1 if no
+    // 3. xy-plotter grabs the box - while this happens screen displays "fetching..." with black dots continuously going 
+    // 4. once box is detected in the loading area, display inventory of the box live based on load cell and wait for user to click "done?"
+    //      -load cell voltage will update inventory live 
+    // 5. xy-plotter returns the bin - while this happens screen displays "returning..." with black dots continuously going, then back to step 1
+    //
+    // Notes:
+    // - I am thinking having individual functions for each of the stages and then a top level functions that runs the whole process
+    // - Maybe the audio reads what's on the screen for each stage - like "Which box would you like to fetch?"
+
+// need key as a global variable
+char key = 't';
+
+void StageOne(void) {
+    LCD_SendCommand(ClearDisplay);
+    LCD_SendData('W');
+    LCD_SendData('h');
+    LCD_SendData('i');
+    LCD_SendData('c');
+    LCD_SendData('h');
+    LCD_SendData(' ');
+    LCD_SendData('b');
+    LCD_SendData('i');
+    LCD_SendData('n');
+    LCD_SendData('?');
+    LCD_SendData(' ');
+    LCD_SendData(' ');
+    LCD_SendData(' ');
+    LCD_SendData('1');
+    LCD_SendData('-');
+    LCD_SendData('6');
+
+    LCD_SetCursor(0, 11);
+    delay_ms(20);
+
+    // "Which box would you like? Click a number between 1 and 6." - Andrew Deng
+    // have music playing while waiting for user input?
+    while (1){
+        key = Keypad_GetKey();
+        if (key != '\0') {
+                delay_ms(20); // Debounce mechanical switch bounce
+        
+            if (Keypad_GetKey() == key) { // Confirm it's still pressed
+                    if ((key == 'B') || (key == 'C') || (key == 'D') || (key == '#') || (key == 'A')
+                        || (key == '*') || (key == '0') || (key == '8') || (key == '7') || (key == '9')) {
+                            // do nothing for now
+                            // eventually implement sound buzzer to tell user that they shouldn't press those buttons
+                            // - use interrupts to do this??
+                    } else {
+                        LCD_SendData(key);
+                        delay_ms(40);
+                        break;
+                    }
+                //
+            }
+        }
+    }
+    // go to stage two
+    StageTwo(key);
+}
+
+void StageTwo(char key) {
+    LCD_SendCommand(ClearDisplay);
+
+    LCD_SendData('A');
+    LCD_SendData('r');
+    LCD_SendData('e');
+    LCD_SendData(' ');
+    LCD_SendData('y');
+    LCD_SendData('o');
+    LCD_SendData('u');
+    LCD_SendData(' ');
+    LCD_SendData('s');
+    LCD_SendData('u');
+    LCD_SendData('r');
+    LCD_SendData('e');
+    LCD_SendData('?'); // 13
+
+    LCD_SetCursor(1,0);
+
+    LCD_SendData(' ');
+    LCD_SendData(' ');
+    LCD_SendData('y');
+    LCD_SendData('/');
+    LCD_SendData('n');
+    LCD_SendData(' ');
+    LCD_SendData('b');
+    LCD_SendData('i');
+    LCD_SendData('n');
+    LCD_SendData(' ');
+    LCD_SendData(key);
+
+    LCD_SetCursor(1,1);
 }

@@ -56,9 +56,10 @@ int main(void)
     GPIO_INIT();
     LCD_Init();
 
-    int charCount = 0;
+    //int charCount = 0;
 
-    while (1) {
+    StageOne();
+    /*while (1) {
         char key = Keypad_GetKey();
         if (key != '\0') {
             delay_ms(20); // Debounce mechanical switch bounce
@@ -89,7 +90,7 @@ int main(void)
                 delay_ms(20); // Debounce release
             }
         }
-    }
+    }*/
 }
 
 /* [] END OF FILE */

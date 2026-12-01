@@ -14,5 +14,7 @@ static void Keypad_selection(int row);
 static int Keypad_ReadCol(void);
 char Keypad_GetKey(void);
 void LCD_SetCursor(uint8_t row, uint8_t col);
+void StageOne(void);
+void StageTwo(char num);
 
 #endif
