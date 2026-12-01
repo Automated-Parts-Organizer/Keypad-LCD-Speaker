@@ -40,6 +40,7 @@
 #include "cybsp.h"
 #include "cy_utils.h"
 #include "KeypadToLCD.h"
+#include "KeypadToLCDdefinitions.h"
 
 int main(void)
 {
@@ -55,22 +56,39 @@ int main(void)
     GPIO_INIT();
     LCD_Init();
 
-    LCD_SendData('M');
-    LCD_SendData('I');
-    LCD_SendData('L');
-    LCD_SendData('E');
-    LCD_SendData('S');
-    LCD_SendData('T');
-    LCD_SendData('O');
-    LCD_SendData('N');
-    LCD_SendData('E');
-    LCD_SendData(' ');
-    LCD_SendData('T');
-    LCD_SendData('W');
-    LCD_SendData('O');
-
+    int charCount = 0;
 
     while (1) {
+        char key = Keypad_GetKey();
+        if (key != '\0') {
+            delay_ms(20); // Debounce mechanical switch bounce
+
+            if (Keypad_GetKey() == key) { // Confirm it's still pressed
+                if (key == 'C') {
+                    LCD_SendCommand(ClearDisplay);
+                    delay_ms(5);
+                    LCD_SetCursor(0,0);
+                    charCount = 0;
+                } else {
+                        if (charCount == 16) {
+                        LCD_SetCursor(1, 0); // Move to start of Line 2
+                    } else if (charCount == 32) {
+                        LCD_SendCommand(ClearDisplay); 
+                        delay_ms(5);
+                        LCD_SetCursor(0, 0); // Back to start of Line 1
+                        charCount = 0;
+                    }
+                    LCD_SendData(key);
+                    charCount++;
+                }
+
+                // Wait until the button is released before scanning again
+                while (Keypad_GetKey() != '\0') {
+                    delay_ms(10);
+                }
+                delay_ms(20); // Debounce release
+            }
+        }
     }
 }
 

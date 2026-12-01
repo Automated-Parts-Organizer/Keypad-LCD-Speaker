@@ -10,6 +10,9 @@ static void LCD_PulseEnable(void);
 void LCD_SendCommand(uint8_t cmd);
 void LCD_SendData(char data);
 void LCD_Init(void);
-// void LCD_Conversion(/* your parameters here */);
+static void Keypad_selection(int row);
+static int Keypad_ReadCol(void);
+char Keypad_GetKey(void);
+void LCD_SetCursor(uint8_t row, uint8_t col);
 
 #endif

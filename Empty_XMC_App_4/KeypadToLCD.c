@@ -11,7 +11,7 @@
 void GPIO_INIT(void) {
 
 // P0_HWSEL: give P0.7 (bits 15:14) and P0.8 (bits 17:16) back to software GPIO
-*(volatile uint32_t *) 0x48028074 &= ~(0x0003C000); // thanks you claude if this works
+*(volatile uint32_t *) 0x48028074 &= ~(0x0003C000); // thank you claude if this works
 
 // Assign rows as open-drain outputs
     // P3.3 - keypad position 8
@@ -35,9 +35,9 @@ void GPIO_INIT(void) {
     *(volatile uint32_t *) 0x48028600 |= (1 << 2); // initialize P6.0 to HIGH (1) so it starts idle/floating (because of open-drain)
 
 // assign columns as pull-up inputs
-    // P6.1 - keypad position 4
-    *(volatile uint32_t *) 0x48028610 &= ~(0x0000F800); // clear bits 15-11
-    *(volatile uint32_t *) 0x48028610 |= 0x00001000; // P6_IOCR0 as input pull-up
+    // P6.4 - keypad position 4
+    *(volatile uint32_t *) 0x48028614 &= ~(0x000000F8); // clear bits 7-3
+    *(volatile uint32_t *) 0x48028614 |= 0x00000010; // P6_IOCR4 as input pull-up
 
     // P6.6 - keypad position 3
     *(volatile uint32_t *) 0x48028614 &= ~(0x00F80000); // clear bits 23-19
@@ -123,39 +123,70 @@ void LCD_Init(void) {
     // Display ON/OFF: 0 0 0 0 1 D C B -> D=1 display on, C=1 cursor, B=1 blink
     LCD_SendCommand(0x0F);     // use 0x0C once it works if you don't want the blinking cursor
 
-    LCD_SendCommand(0x01);     // Clear Display (needs 1.53 ms)
+    LCD_SendCommand(ClearDisplay);   // Clear Display (needs 1.53 ms)
     delay_ms(2);
 
     // Entry Mode: 0 0 0 0 0 1 I/D SH -> I/D=1 (cursor moves right), SH=0
     LCD_SendCommand(0x06); 
 }
 
-/*void LCD_Conversion(void) {
-    // Check if first column (P6.1) is pressed
-    uint32_t Keypad_pos4 = *(volatile uint32_t *) 0x48028624; // read input register 
-    Keypad_pos4 = (0x00000002 & Keypad_pos4) >> 1;
-    if (Keypad_pos4 == 0) {
-        // button is pressed
-    }
+// keymap for keypad:
+static const char keymap[4][4] = {
+    {'1', '2', '3', 'A'},
+    {'4', '5', '6', 'B'},
+    {'7', '8', '9', 'C'},
+    {'*', '0', '#', 'D'}
+};
 
-    // Check if second column (P6.6) is pressed
-    uint32_t Keypad_pos3 = *(volatile uint32_t *) 0x48028624; // read input register 
-    Keypad_pos3 = (0x00000040 & Keypad_pos3) >> 6;
-    if (Keypad_pos3 == 0) {
-        // button is pressed
-    }
+static void Keypad_selection(int row) {
+    // Reset all rows to HIGH (idle) first
+    *(volatile uint32_t *) 0x48028300 |= (1 << 3); // P3.3 (Row 0)
+    *(volatile uint32_t *) 0x48028000 |= (1 << 8); // P0.8 (Row 1)
+    *(volatile uint32_t *) 0x48028600 |= (1 << 0); // P6.0 (Row 2)
+    *(volatile uint32_t *) 0x48028600 |= (1 << 2); // P6.2 (Row 3)
 
-    // Check if third column (P5.0) is pressed
-    uint32_t Keypad_pos2 = *(volatile uint32_t *) 0x48028524; // read input register 
-    Keypad_pos2 = (0x00000001 & Keypad_pos2) >> 0;
-    if (Keypad_pos2 == 0) {
-        // button is pressed
+    // pull only the selected row LOW
+    switch (row) {
+        case 0: *(volatile uint32_t *) 0x48028300 &= ~(1 << 3); break;
+        case 1: *(volatile uint32_t *) 0x48028000 &= ~(1 << 8); break;
+        case 2: *(volatile uint32_t *) 0x48028600 &= ~(1 << 0); break;
+        case 3: *(volatile uint32_t *) 0x48028600 &= ~(1 << 2); break;
     }
+} 
 
-    // Check if fourth column (P5.2) is pressed 
-    uint32_t Keypad_pos1 = *(volatile uint32_t *) 0x48028524; // read input register 
-    Keypad_pos1 = (0x00000004 & Keypad_pos1) >> 2;
-    if (Keypad_pos1 == 0) {
-        // button is pressed
+// reads if one of the colums is pulled low
+static int Keypad_ReadCol(void) {
+    uint32_t p6_in = *(volatile uint32_t *) 0x48028624; // port 6 input register
+    uint32_t p5_in = *(volatile uint32_t *) 0x48028524; // port 5 input register
+
+    if (((p6_in >> 4) & 1) == 0) return 0; // P6.4 (Pos 4)
+    if (((p6_in >> 6) & 1) == 0) return 1; // P6.6 (Pos 3)
+    if (((p5_in >> 0) & 1) == 0) return 2; // P5.0 (Pos 2)
+    if (((p5_in >> 2) & 1) == 0) return 3; // P5.2 (Pos 1)
+    return -1; // No column pressed  
+}
+
+// scans the full 4x4 matrix and returns the character pressed
+char Keypad_GetKey(void) {
+    for (int row = 0; row < 4; row++) {
+        Keypad_selection(row);
+        for (volatile int i = 0; i < 100; i++);
+
+        int col = Keypad_ReadCol();
+        if (col != -1) {
+            return keymap[row][col]; // Just return 'C' normally
+        }
     }
-} */
+    return '\0';
+}
+
+// row: 0 for Line 1, 1 for Line 2
+// col: 0 to 15
+void LCD_SetCursor(uint8_t row, uint8_t col) {
+    // 7-bit address from datasheet row 1: 0x00 - 0x0F 
+    // 7-bit address from datasheet row 2: 0x40 - 0x4F
+    // 8-bit address format row 1: 0x80 - 0x8F
+    // 8-bit address format row 2: 0xC0 - 0xCF
+    uint8_t address = (row == 0) ? (0x80 + col) : (0xC0 + col);
+    LCD_SendCommand(address);
+}
