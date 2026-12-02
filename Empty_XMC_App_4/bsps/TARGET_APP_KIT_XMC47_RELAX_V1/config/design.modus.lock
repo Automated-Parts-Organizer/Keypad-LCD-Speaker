@@ -1,0 +1,5 @@
+HOSTNAME=Caleb-Eckert-PC
+PID=53772
+PIPE=\\.\PIPE\01e52ed7-9da7-45f1-8ef7-53954680e348
+LIBRARIES=C:/Users/Caleb/.modustoolbox/global/device-db/release-v4.41.0/props.json;C:/Umich/373_Project/Keypad-LCD-Interface/Keypad-LCD-Interface/mtb_shared/mtb-xmclib-cat3/release-v4.7.0/props.json;
+USERNAME=Caleb

@@ -41,6 +41,49 @@
 #include "cy_utils.h"
 #include "KeypadToLCD.h"
 #include "KeypadToLCDdefinitions.h"
+#include "ff.h"
+#include "audio.h"
+#include "sd_spi.h"
+#include <stdio.h>
+
+#define TEST_FILE   "TEST.WAV"
+
+static FATFS s_fs;
+
+static void wait_until_done(void)
+{
+    while (audio_is_busy())
+    {
+    }
+}
+
+static void stop_here(void)
+{
+    printf("\r\nStopped. Fix the problem above, then press RESET on the board.\r\n");
+    for (;;)
+    {
+    }
+}
+
+static void explain_mount_error(FRESULT fr)
+{
+    switch (fr)
+    {
+        case FR_NOT_READY:
+            printf("    -> Card did not answer. Check the 6 wires, 3.3 V power, and that\r\n"
+                   "       the card is pushed all the way in.\r\n");
+            break;
+        case FR_NO_FILESYSTEM:
+            printf("    -> Card answered, but it is not FAT32. Format it FAT32 on your laptop.\r\n");
+            break;
+        case FR_DISK_ERR:
+            printf("    -> Card answered but reads failed. Try shorter wires.\r\n");
+            break;
+        default:
+            printf("    -> FatFs error %d (see FRESULT list in ff.h)\r\n", (int)fr);
+            break;
+    }
+}
 
 int main(void)
 {
@@ -59,6 +102,45 @@ int main(void)
     //int charCount = 0;
 
     StageOne();
+
+    printf("\r\n\r\n===== SD card audio test =====\r\n");
+
+    audio_init();
+
+    /* [1] Beep from memory: no SD card involved */
+    printf("[1] Test beep...\r\n");
+    audio_make_beep();
+    audio_play();
+    wait_until_done();
+    sd_delay_ms(500U);
+
+    /* [2] Wake the card and read its file system */
+    printf("[2] Mounting SD card...\r\n");
+    FRESULT fr = f_mount(&s_fs, "", 1U);
+    if (fr != FR_OK)
+    {
+        printf("    Mount FAILED (FatFs error %d)\r\n", (int)fr);
+        explain_mount_error(fr);
+        stop_here();
+    }
+    printf("    Mounted OK\r\n");
+
+    /* [3] Load the clip into memory */
+    printf("[3] Loading %s...\r\n", TEST_FILE);
+    if (audio_load_wav(TEST_FILE) != 0)
+    {
+        printf("    -> Is %s in the top folder of the card (not inside a folder)?\r\n", TEST_FILE);
+        stop_here();
+    }
+
+    /* [4] Play it forever */
+    printf("[4] Playing %s every 2 seconds. Success!\r\n", TEST_FILE);
+    for (;;)
+    {
+        audio_play();
+        wait_until_done();
+        sd_delay_ms(2000U);
+    }
     /*while (1) {
         char key = Keypad_GetKey();
         if (key != '\0') {

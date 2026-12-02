@@ -16,5 +16,8 @@ char Keypad_GetKey(void);
 void LCD_SetCursor(uint8_t row, uint8_t col);
 void StageOne(void);
 void StageTwo(char num);
+void StageThree(void);
+void StageFour(void);
+void StageFive(void);
 
 #endif

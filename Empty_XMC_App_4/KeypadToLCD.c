@@ -1,5 +1,6 @@
 #include "KeypadToLCDdefinitions.h"
 #include "KeypadToLCD.h"
+#include <stdlib.h>
 
 // LCD information:
 // -Has two 8-bit registers, an instruction (IR) and a data (DR) register
@@ -261,6 +262,11 @@ void StageOne(void) {
 
 void StageTwo(char key) {
     LCD_SendCommand(ClearDisplay);
+    delay_ms(20);
+
+    // initialize row and column position
+    int row = 1;
+    int column = 1;
 
     LCD_SendData('A');
     LCD_SendData('r');
@@ -290,5 +296,158 @@ void StageTwo(char key) {
     LCD_SendData(' ');
     LCD_SendData(key);
 
-    LCD_SetCursor(1,1);
+    LCD_SetCursor(row, column);
+
+    while (1){
+        key = Keypad_GetKey();
+        if (key != '\0') {
+                delay_ms(20); // Debounce mechanical switch bounce
+            if (Keypad_GetKey() == key) { // Confirm it's still pressed
+                  // Move right ('9')
+                if (key == '9') {
+                    if (column < 15) {
+                        column++;
+                    } else {
+                        column = 0;
+                        row = (row == 0) ? 1 : 0; // Toggle between Line 0 and Line 1
+                    }
+                    LCD_SetCursor(row, column);
+                }
+                
+                // move left cases
+                else if (key == '7') { 
+                    if (column > 0) {
+                        column--;
+                    } else {
+                        column = 15;
+                        row = (row == 0) ? 1 : 0; // Toggle between Line 0 and Line 1
+                    }
+                    LCD_SetCursor(row, column);
+                }
+                else if (key == 'A' && row == 1 && column == 2) {
+                    // user pressed "y"
+                    StageThree();
+                }
+                else if (key == 'A' && row == 1 && column == 4) {
+                    // user pressed "n"
+                    // break and go back to stage one
+                    break;
+                }
+                while (Keypad_GetKey() != '\0') {
+                    delay_ms(10);
+                }
+                delay_ms(20);
+            }
+        }
+    }
+    StageOne();
+}
+
+void StageThree(void) {
+    LCD_SendCommand(ClearDisplay);
+    delay_ms(20);
+
+    LCD_SetCursor(0,0);
+    LCD_SendData('F');
+    LCD_SendData('e');
+    LCD_SendData('t');
+    LCD_SendData('c');
+    LCD_SendData('h');
+    LCD_SendData('i');
+    LCD_SendData('n');
+    LCD_SendData('g');
+    for (/* waiting for xy plotter to put bin in loading area*/
+                /* place holder:*/ int i = 0; i < 5; ++i) {
+        // make loading dot animation
+        LCD_SendData('.');
+        delay_ms(200);
+        LCD_SendData('.');
+        delay_ms(200);
+        LCD_SendData('.');
+        delay_ms(200);
+        LCD_SetCursor(0, 8);
+        LCD_SendData(' ');
+        LCD_SendData(' ');
+        LCD_SendData(' ');
+        LCD_SetCursor(0, 8);
+    }
+    LCD_SendCommand(ClearDisplay);
+    delay_ms(50);
+    StageFour();
+}
+
+void StageFour(void) {
+    const char characterarray[] = "Boxes: ";
+    const char characterarray2[] = "Done? (ENTER)";
+    LCD_SetCursor(0, 0);
+
+    for (int i = 0; i < sizeof(characterarray) - 1; ++i) {
+        LCD_SendData(characterarray[i]);
+    }
+    LCD_SetCursor(1, 0);
+    for (int i = 0; i < sizeof(characterarray2) - 1; ++i) {
+        LCD_SendData(characterarray2[i]);
+    }
+
+    // Live update cursor position with # of boxes: row = 0, column = 7
+    while (1) {
+        static unsigned int elapsed_ms = 0;
+
+    if (elapsed_ms >= 1000) {
+            // placeholder:
+            int digit = rand() % 10;  // 0 through 9
+            char digit_char = '0' + digit;
+            LCD_SetCursor(0, 7);
+            LCD_SendData(digit_char);
+
+            elapsed_ms = 0;
+    }
+
+        key = Keypad_GetKey();
+        if (key != '\0') {
+                delay_ms(20); // Debounce mechanical switch bounce
+            if (Keypad_GetKey() == key) { // Confirm it's still pressed
+                if (key == 'A') {
+                    // go to stage five
+                    break;
+                }
+            }
+        }
+        delay_ms(1);
+        elapsed_ms++;
+    }
+    delay_ms(10);
+    StageFive();
+}
+
+void StageFive(void) {
+        LCD_SendCommand(ClearDisplay);
+    delay_ms(20);
+
+    LCD_SetCursor(0,0);
+    LCD_SendData('R');
+    LCD_SendData('e');
+    LCD_SendData('t');
+    LCD_SendData('u');
+    LCD_SendData('r');
+    LCD_SendData('n');
+    LCD_SendData('i');
+    LCD_SendData('n');
+    LCD_SendData('g');
+    for (/* waiting for xy plotter to return bin */
+                /* place holder:*/ int i = 0; i < 5; ++i) {
+        // make loading dot animation
+        LCD_SendData('.');
+        delay_ms(200);
+        LCD_SendData('.');
+        delay_ms(200);
+        LCD_SendData('.');
+        delay_ms(200);
+        LCD_SetCursor(0, 9);
+        LCD_SendData(' ');
+        LCD_SendData(' ');
+        LCD_SendData(' ');
+        LCD_SetCursor(0, 9);
+    }
+    StageOne();
 }
