@@ -283,7 +283,7 @@ static void explain_mount_error(FRESULT fr)
     }
 }
 
-int main(void)
+int main_deng(void)
 {
     cy_rslt_t result = cybsp_init();
     if (result != CY_RSLT_SUCCESS)

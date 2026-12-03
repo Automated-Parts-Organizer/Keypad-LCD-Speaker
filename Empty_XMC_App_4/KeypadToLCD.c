@@ -1,6 +1,7 @@
 #include "KeypadToLCDdefinitions.h"
 #include "KeypadToLCD.h"
 #include <stdlib.h>
+#include "sound.h"
 
 // LCD information:
 // -Has two 8-bit registers, an instruction (IR) and a data (DR) register
@@ -214,6 +215,7 @@ char key = 't';
 
 void StageOne(void) {
     LCD_SendCommand(ClearDisplay);
+    sound_play("TEST.WAV");
     LCD_SendData('W');
     LCD_SendData('h');
     LCD_SendData('i');
@@ -247,6 +249,10 @@ void StageOne(void) {
                             // do nothing for now
                             // eventually implement sound buzzer to tell user that they shouldn't press those buttons
                             // - use interrupts to do this??
+                        sound_play("TEST2.WAV"); //play sound 2, this will be replaced w some other audio obviously
+                        while (Keypad_GetKey() != '\0'){
+                            delay_ms(10); //this basically prevents audio from spamming if someone is HOLDING the button
+                        }
                     } else {
                         LCD_SendData(key);
                         delay_ms(40);
@@ -263,6 +269,8 @@ void StageOne(void) {
 void StageTwo(char key) {
     LCD_SendCommand(ClearDisplay);
     delay_ms(20);
+
+    sound_play("TEST2.WAV");
 
     // initialize row and column position
     int row = 1;
@@ -347,6 +355,8 @@ void StageThree(void) {
     LCD_SendCommand(ClearDisplay);
     delay_ms(20);
 
+    sound_play("TEST.WAV");
+
     LCD_SetCursor(0,0);
     LCD_SendData('F');
     LCD_SendData('e');
@@ -378,6 +388,7 @@ void StageThree(void) {
 
 void StageFour(void) {
     LCD_SendCommand(0x0C);
+    sound_play("TEST2.WAV");
     const char characterarray[] = "Boxes: ";
     const char characterarray2[] = "Done? (ENTER)";
     LCD_SetCursor(0, 0);
@@ -426,6 +437,8 @@ void StageFive(void) {
     delay_ms(20);
     LCD_SendCommand(ClearDisplay);
     delay_ms(20);
+
+    sound_play("TEST.WAV");
 
     LCD_SetCursor(0,0);
     LCD_SendData('R');
