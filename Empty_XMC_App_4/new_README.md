@@ -24,10 +24,10 @@ KeyPad:
 
 Audio: (must configure)
     SD Card:
-    // P6.0 = CS - output, digital, push-pull
-    // P6.1 = CLK - output, digital, push-pull
-    // P6.2 = MOSI - output, digital, push-pull
-    // P6.4 = MISO - input, digital, pull-up
+    // P3.0 = CS - output, digital, push-pull
+    // P3.4 = CLK - output, digital, push-pull
+    // P0.11 = MOSI - output, digital, push-pull
+    // P0.9 = MISO - input, digital, pull-up
 
     DAC:
     // 14.8 = DAC0 - output, analog

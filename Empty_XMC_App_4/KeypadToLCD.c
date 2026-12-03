@@ -357,7 +357,7 @@ void StageThree(void) {
     LCD_SendData('n');
     LCD_SendData('g');
     for (/* waiting for xy plotter to put bin in loading area*/
-                /* place holder:*/ int i = 0; i < 5; ++i) {
+                /* place holder:*/ int i = 0; i < 2; ++i) {
         // make loading dot animation
         LCD_SendData('.');
         delay_ms(200);
@@ -377,6 +377,7 @@ void StageThree(void) {
 }
 
 void StageFour(void) {
+    LCD_SendCommand(0x0C);
     const char characterarray[] = "Boxes: ";
     const char characterarray2[] = "Done? (ENTER)";
     LCD_SetCursor(0, 0);
@@ -393,7 +394,7 @@ void StageFour(void) {
     while (1) {
         static unsigned int elapsed_ms = 0;
 
-    if (elapsed_ms >= 1000) {
+    if (elapsed_ms >= 300) {
             // placeholder:
             int digit = rand() % 10;  // 0 through 9
             char digit_char = '0' + digit;
@@ -421,7 +422,9 @@ void StageFour(void) {
 }
 
 void StageFive(void) {
-        LCD_SendCommand(ClearDisplay);
+    LCD_SendCommand(0x0F);
+    delay_ms(20);
+    LCD_SendCommand(ClearDisplay);
     delay_ms(20);
 
     LCD_SetCursor(0,0);
@@ -435,7 +438,7 @@ void StageFive(void) {
     LCD_SendData('n');
     LCD_SendData('g');
     for (/* waiting for xy plotter to return bin */
-                /* place holder:*/ int i = 0; i < 5; ++i) {
+                /* place holder:*/ int i = 0; i < 2; ++i) {
         // make loading dot animation
         LCD_SendData('.');
         delay_ms(200);
