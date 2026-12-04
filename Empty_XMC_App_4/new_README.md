@@ -32,3 +32,8 @@ Audio: (must configure)
     DAC:
     // 14.8 = DAC0 - output, analog
 
+
+UART: 
+    // P2.14 = TX - transmit
+    // P2.15 = RX - receive
+

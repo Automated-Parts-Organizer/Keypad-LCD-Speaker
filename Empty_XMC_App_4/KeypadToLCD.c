@@ -211,136 +211,114 @@ void LCD_SetCursor(uint8_t row, uint8_t col) {
     // - Maybe the audio reads what's on the screen for each stage - like "Which box would you like to fetch?"
 
 // need key as a global variable
-char key = 't';
-
-void StageOne(void) {
+Stage_t StageOne(char *selected_bin) {
     LCD_SendCommand(ClearDisplay);
+    delay_ms(5);
     sound_play("TEST.WAV");
-    LCD_SendData('W');
-    LCD_SendData('h');
-    LCD_SendData('i');
-    LCD_SendData('c');
-    LCD_SendData('h');
-    LCD_SendData(' ');
-    LCD_SendData('b');
-    LCD_SendData('i');
-    LCD_SendData('n');
-    LCD_SendData('?');
-    LCD_SendData(' ');
-    LCD_SendData(' ');
-    LCD_SendData(' ');
-    LCD_SendData('1');
-    LCD_SendData('-');
-    LCD_SendData('6');
+
+    const char prompt[] = "Which bin?   1-6";
+    for (int i = 0; i < (int)(sizeof(prompt) - 1); ++i) {
+        LCD_SendData(prompt[i]);
+    }
 
     LCD_SetCursor(0, 11);
     delay_ms(20);
 
-    // "Which box would you like? Click a number between 1 and 6." - Andrew Deng
-    // have music playing while waiting for user input?
-    while (1){
-        key = Keypad_GetKey();
+    while (1) {
+        char key = Keypad_GetKey();
         if (key != '\0') {
-                delay_ms(20); // Debounce mechanical switch bounce
-        
+            delay_ms(20); // Debounce mechanical switch bounce
+
             if (Keypad_GetKey() == key) { // Confirm it's still pressed
-                    if ((key == 'B') || (key == 'C') || (key == 'D') || (key == '#') || (key == 'A')
-                        || (key == '*') || (key == '0') || (key == '8') || (key == '7') || (key == '9')) {
-                            // do nothing for now
-                            // eventually implement sound buzzer to tell user that they shouldn't press those buttons
-                            // - use interrupts to do this??
-                        sound_play("TEST2.WAV"); //play sound 2, this will be replaced w some other audio obviously
-                        while (Keypad_GetKey() != '\0'){
-                            delay_ms(10); //this basically prevents audio from spamming if someone is HOLDING the button
-                        }
-                    } else {
-                        LCD_SendData(key);
-                        delay_ms(40);
-                        break;
+                if (key >= '1' && key <= '6') {
+                    LCD_SendData(key);
+                    *selected_bin = key;
+
+                    // Wait for key release before leaving StageOne
+                    while (Keypad_GetKey() != '\0') {
+                        delay_ms(10);
                     }
-                //
+                    delay_ms(40);
+                    return STAGE_TWO;
+                } else {
+                    // Invalid key pressed - implement interrupt instead of just if statement for invalid buttons
+                    
+                    sound_play("TEST2.WAV");
+                    while (Keypad_GetKey() != '\0') {
+                        delay_ms(10); // Prevent audio spam while held
+                    }
+                }
             }
         }
     }
-    // go to stage two
-    StageTwo(key);
 }
 
-void StageTwo(char key) {
+Stage_t StageTwo(char selected_bin) {
     LCD_SendCommand(ClearDisplay);
     delay_ms(20);
 
     sound_play("TEST2.WAV");
 
-    // initialize row and column position
     int row = 1;
     int column = 1;
 
-    LCD_SendData('A');
-    LCD_SendData('r');
-    LCD_SendData('e');
-    LCD_SendData(' ');
-    LCD_SendData('y');
-    LCD_SendData('o');
-    LCD_SendData('u');
-    LCD_SendData(' ');
-    LCD_SendData('s');
-    LCD_SendData('u');
-    LCD_SendData('r');
-    LCD_SendData('e');
-    LCD_SendData('?'); // 13
+    const char line1[] = "Are you sure?";
+    for (int i = 0; i < (int)(sizeof(line1) - 1); ++i) {
+        LCD_SendData(line1[i]);
+    }
 
-    LCD_SetCursor(1,0);
-
-    LCD_SendData(' ');
-    LCD_SendData(' ');
-    LCD_SendData('y');
-    LCD_SendData('/');
-    LCD_SendData('n');
-    LCD_SendData(' ');
-    LCD_SendData('b');
-    LCD_SendData('i');
-    LCD_SendData('n');
-    LCD_SendData(' ');
-    LCD_SendData(key);
+    LCD_SetCursor(1, 0);
+    const char line2[] = "  y/n bin ";
+    for (int i = 0; i < (int)(sizeof(line2) - 1); ++i) {
+        LCD_SendData(line2[i]);
+    }
+    LCD_SendData(selected_bin);
 
     LCD_SetCursor(row, column);
 
-    while (1){
-        key = Keypad_GetKey();
+    while (1) {
+        char key = Keypad_GetKey();
         if (key != '\0') {
-                delay_ms(20); // Debounce mechanical switch bounce
+            delay_ms(20); // Debounce mechanical switch bounce
+
             if (Keypad_GetKey() == key) { // Confirm it's still pressed
-                  // Move right ('9')
+                // Move right ('9')
                 if (key == '9') {
                     if (column < 15) {
                         column++;
                     } else {
                         column = 0;
-                        row = (row == 0) ? 1 : 0; // Toggle between Line 0 and Line 1
+                        row = (row == 0) ? 1 : 0;
                     }
                     LCD_SetCursor(row, column);
                 }
-                
-                // move left cases
-                else if (key == '7') { 
+                // Move left ('7')
+                else if (key == '7') {
                     if (column > 0) {
                         column--;
                     } else {
                         column = 15;
-                        row = (row == 0) ? 1 : 0; // Toggle between Line 0 and Line 1
+                        row = (row == 0) ? 1 : 0;
                     }
                     LCD_SetCursor(row, column);
                 }
+                // User confirmed 'y'
                 else if (key == 'A' && row == 1 && column == 2) {
-                    // user pressed "y"
-                    StageThree();
+                    while (Keypad_GetKey() != '\0') {
+                        delay_ms(10);
+                    }
+                    delay_ms(20);
+                    return STAGE_THREE;
                 }
+                // User selected 'n'
                 else if (key == 'A' && row == 1 && column == 4) {
-                    // user pressed "n"
-                    // break and go back to stage one
-                    break;
+                    while (Keypad_GetKey() != '\0') {
+                        delay_ms(10);
+                    }
+                    delay_ms(20);
+                    return STAGE_ONE;
                 }
+
                 while (Keypad_GetKey() != '\0') {
                     delay_ms(10);
                 }
@@ -348,27 +326,22 @@ void StageTwo(char key) {
             }
         }
     }
-    StageOne();
 }
 
-void StageThree(void) {
+Stage_t StageThree(void) {
     LCD_SendCommand(ClearDisplay);
     delay_ms(20);
 
     sound_play("TEST.WAV");
 
-    LCD_SetCursor(0,0);
-    LCD_SendData('F');
-    LCD_SendData('e');
-    LCD_SendData('t');
-    LCD_SendData('c');
-    LCD_SendData('h');
-    LCD_SendData('i');
-    LCD_SendData('n');
-    LCD_SendData('g');
-    for (/* waiting for xy plotter to put bin in loading area*/
-                /* place holder:*/ int i = 0; i < 2; ++i) {
-        // make loading dot animation
+    LCD_SetCursor(0, 0);
+    const char msg[] = "Fetching";
+    for (int i = 0; i < (int)(sizeof(msg) - 1); ++i) {
+        LCD_SendData(msg[i]);
+    }
+
+    // Placeholder while waiting for XY-plotter to put bin in loading area
+    for (int i = 0; i < 2; ++i) {
         LCD_SendData('.');
         delay_ms(200);
         LCD_SendData('.');
@@ -381,78 +354,75 @@ void StageThree(void) {
         LCD_SendData(' ');
         LCD_SetCursor(0, 8);
     }
+
     LCD_SendCommand(ClearDisplay);
     delay_ms(50);
-    StageFour();
+    return STAGE_FOUR;
 }
 
-void StageFour(void) {
-    LCD_SendCommand(0x0C);
+Stage_t StageFour(void) {
+    LCD_SendCommand(0x0C); // Cursor off
     sound_play("TEST2.WAV");
+
     const char characterarray[] = "Boxes: ";
     const char characterarray2[] = "Done? (ENTER)";
-    LCD_SetCursor(0, 0);
 
-    for (int i = 0; i < sizeof(characterarray) - 1; ++i) {
+    LCD_SetCursor(0, 0);
+    for (int i = 0; i < (int)(sizeof(characterarray) - 1); ++i) {
         LCD_SendData(characterarray[i]);
     }
+
     LCD_SetCursor(1, 0);
-    for (int i = 0; i < sizeof(characterarray2) - 1; ++i) {
+    for (int i = 0; i < (int)(sizeof(characterarray2) - 1); ++i) {
         LCD_SendData(characterarray2[i]);
     }
 
+    unsigned int elapsed_ms = 0;
+
     // Live update cursor position with # of boxes: row = 0, column = 7
     while (1) {
-        static unsigned int elapsed_ms = 0;
-
-    if (elapsed_ms >= 300) {
-            // placeholder:
-            int digit = rand() % 10;  // 0 through 9
+        if (elapsed_ms >= 300) {
+            int digit = rand() % 10; // Placeholder for load cell reading
             char digit_char = '0' + digit;
             LCD_SetCursor(0, 7);
             LCD_SendData(digit_char);
-
             elapsed_ms = 0;
-    }
+        }
 
-        key = Keypad_GetKey();
+        char key = Keypad_GetKey();
         if (key != '\0') {
-                delay_ms(20); // Debounce mechanical switch bounce
+            delay_ms(20); // Debounce mechanical switch bounce
             if (Keypad_GetKey() == key) { // Confirm it's still pressed
                 if (key == 'A') {
-                    // go to stage five
-                    break;
+                    while (Keypad_GetKey() != '\0') {
+                        delay_ms(10);
+                    }
+                    delay_ms(10);
+                    return STAGE_FIVE;
                 }
             }
         }
         delay_ms(1);
         elapsed_ms++;
     }
-    delay_ms(10);
-    StageFive();
 }
 
-void StageFive(void) {
-    LCD_SendCommand(0x0F);
+Stage_t StageFive(void) {
+    LCD_SendCommand(0x0F); // Restore blinking cursor
     delay_ms(20);
     LCD_SendCommand(ClearDisplay);
     delay_ms(20);
 
     sound_play("TEST.WAV");
 
-    LCD_SetCursor(0,0);
-    LCD_SendData('R');
-    LCD_SendData('e');
-    LCD_SendData('t');
-    LCD_SendData('u');
-    LCD_SendData('r');
-    LCD_SendData('n');
-    LCD_SendData('i');
-    LCD_SendData('n');
-    LCD_SendData('g');
-    for (/* waiting for xy plotter to return bin */
-                /* place holder:*/ int i = 0; i < 2; ++i) {
-        // make loading dot animation
+    LCD_SetCursor(0, 0);
+    const char msg[] = "Returning";
+    for (int i = 0; i < (int)(sizeof(msg) - 1); ++i) {
+        LCD_SendData(msg[i]);
+    }
+
+    // Placeholder while waiting for XY-plotter to return bin
+    for (int i = 0; i < 2; ++i) {
         LCD_SendData('.');
         delay_ms(200);
         LCD_SendData('.');
@@ -465,5 +435,39 @@ void StageFive(void) {
         LCD_SendData(' ');
         LCD_SetCursor(0, 9);
     }
-    StageOne();
+
+    return STAGE_ONE;
+}
+
+void Run_Stages(void) {
+    Stage_t current_stage = STAGE_ONE;
+    char selected_bin = '\0';
+
+    while (1) {
+        switch (current_stage) {
+            case STAGE_ONE:
+                current_stage = StageOne(&selected_bin);
+                break;
+
+            case STAGE_TWO:
+                current_stage = StageTwo(selected_bin);
+                break;
+
+            case STAGE_THREE:
+                current_stage = StageThree();
+                break;
+
+            case STAGE_FOUR:
+                current_stage = StageFour();
+                break;
+
+            case STAGE_FIVE:
+                current_stage = StageFive();
+                break;
+
+            default:
+                current_stage = STAGE_ONE;
+                break;
+        }
+    }
 }
