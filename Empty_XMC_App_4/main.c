@@ -84,9 +84,8 @@ int main(void)
     // Deng read this
     // UART TEST - I connected P2.14 and P2.15 directly on the microcontroller where data is sent from one pin to the other
     //             The receiving pin, P2.15, takes that data it gets from P2.14 and displays on LCD. Tested it and it works.
-    char test_char = 'A';
-    while (1) {
-        UART1_SendByte((uint8_t)test_char);
+
+    /*while (1) {
 
         // Wait briefly for the byte to loop back into RX
         delay_ms(10);
@@ -96,9 +95,8 @@ int main(void)
             LCD_SendData(rx);
         }
 
-        test_char = (test_char < 'Z') ? (test_char + 1) : 'A';
         delay_ms(500);
-    }
+    } */
 
     // This runs the program but is currently never going to run because of the UART test that loops forever before it
     Run_Stages();

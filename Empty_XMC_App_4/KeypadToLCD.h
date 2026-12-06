@@ -9,6 +9,7 @@ typedef enum {
     STAGE_THREE,
     STAGE_FOUR,
     STAGE_FIVE,
+    ERROR_STAGE,
 } Stage_t;
 
 void GPIO_INIT(void);
@@ -28,6 +29,7 @@ Stage_t StageTwo(char selected_bin);
 Stage_t StageThree(void);
 Stage_t StageFour(void);
 Stage_t StageFive(void);
+Stage_t Stage_Error(void);
 
 void Run_Stages(void);
 

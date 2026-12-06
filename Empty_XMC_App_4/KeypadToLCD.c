@@ -2,6 +2,8 @@
 #include "KeypadToLCD.h"
 #include <stdlib.h>
 #include "sound.h"
+#include "uart_com.h"
+#include "xmc_uart.h"
 
 // LCD information:
 // -Has two 8-bit registers, an instruction (IR) and a data (DR) register
@@ -211,6 +213,8 @@ void LCD_SetCursor(uint8_t row, uint8_t col) {
     // - Maybe the audio reads what's on the screen for each stage - like "Which box would you like to fetch?"
 
 // need key as a global variable
+char binplaced;
+
 Stage_t StageOne(char *selected_bin) {
     LCD_SendCommand(ClearDisplay);
     delay_ms(5);
@@ -225,6 +229,12 @@ Stage_t StageOne(char *selected_bin) {
     delay_ms(20);
 
     while (1) {
+
+        if (UART1_TryReadChar(&binplaced)) {
+            
+            return STAGE_FOUR;
+            } else {}
+
         char key = Keypad_GetKey();
         if (key != '\0') {
             delay_ms(20); // Debounce mechanical switch bounce
@@ -308,6 +318,20 @@ Stage_t StageTwo(char selected_bin) {
                         delay_ms(10);
                     }
                     delay_ms(20);
+
+                    // send key number to other controller
+                    UART1_SendByte(selected_bin);
+                    // check for "f" from other controller before moving on.
+                    XMC_Delay(30);
+                    char received;
+
+                    while (UART1_TryReadChar(&received) == false) {       
+                    }
+                    if (received == 'F') {
+                    } else {
+                        return ERROR_STAGE;
+                    }
+
                     return STAGE_THREE;
                 }
                 // User selected 'n'
@@ -340,32 +364,28 @@ Stage_t StageThree(void) {
         LCD_SendData(msg[i]);
     }
 
-    // Placeholder while waiting for XY-plotter to put bin in loading area
-    for (int i = 0; i < 2; ++i) {
-        LCD_SendData('.');
-        delay_ms(200);
-        LCD_SendData('.');
-        delay_ms(200);
-        LCD_SendData('.');
-        delay_ms(200);
-        LCD_SetCursor(0, 8);
-        LCD_SendData(' ');
-        LCD_SendData(' ');
-        LCD_SendData(' ');
-        LCD_SetCursor(0, 8);
-    }
+    char received;
+        while (1) {
+            if (UART1_TryReadChar(&received)) {
+                if (received == 'D') {
+                    break;
+                } else {}
+            }
+            XMC_Delay(100);
+        }
 
     LCD_SendCommand(ClearDisplay);
     delay_ms(50);
-    return STAGE_FOUR;
+    return STAGE_ONE;
 }
 
 Stage_t StageFour(void) {
+    LCD_SendCommand(ClearDisplay);
     LCD_SendCommand(0x0C); // Cursor off
     sound_play("TEST2.WAV");
 
-    const char characterarray[] = "Boxes: ";
-    const char characterarray2[] = "Done? (ENTER)";
+    const char characterarray[] = "Return bin  ?";
+    const char characterarray2[] = "(ENTER)";
 
     LCD_SetCursor(0, 0);
     for (int i = 0; i < (int)(sizeof(characterarray) - 1); ++i) {
@@ -377,35 +397,48 @@ Stage_t StageFour(void) {
         LCD_SendData(characterarray2[i]);
     }
 
-    unsigned int elapsed_ms = 0;
+    LCD_SetCursor(0, 11);
+    LCD_SendData(binplaced);
 
     // Live update cursor position with # of boxes: row = 0, column = 7
-    while (1) {
+    /*while (1) {
         if (elapsed_ms >= 300) {
             int digit = rand() % 10; // Placeholder for load cell reading
             char digit_char = '0' + digit;
             LCD_SetCursor(0, 7);
             LCD_SendData(digit_char);
             elapsed_ms = 0;
-        }
+        }*/
+        while (1) {
+            char key = Keypad_GetKey();
+            if (key != '\0') {
+                delay_ms(20); // Debounce mechanical switch bounce
+                if (Keypad_GetKey() == key) { // Confirm it's still pressed
+                    if (key == 'A') {
+                        while (Keypad_GetKey() != '\0') {
+                            delay_ms(10);
+                        }
 
-        char key = Keypad_GetKey();
-        if (key != '\0') {
-            delay_ms(20); // Debounce mechanical switch bounce
-            if (Keypad_GetKey() == key) { // Confirm it's still pressed
-                if (key == 'A') {
-                    while (Keypad_GetKey() != '\0') {
+                        // send key number to other controller
+                        UART1_SendByte(key);
+                        // check for "f" from other controller before moving on.
+                        XMC_Delay(30);
+                        char received;
+
+                        while (UART1_TryReadChar(&received) == false) {       
+                        }
+                        if (received == 'S') {
+                        } else {
+                            return ERROR_STAGE;
+                        }
+
                         delay_ms(10);
+                        return STAGE_FIVE;
                     }
-                    delay_ms(10);
-                    return STAGE_FIVE;
                 }
             }
         }
-        delay_ms(1);
-        elapsed_ms++;
     }
-}
 
 Stage_t StageFive(void) {
     LCD_SendCommand(0x0F); // Restore blinking cursor
@@ -421,22 +454,41 @@ Stage_t StageFive(void) {
         LCD_SendData(msg[i]);
     }
 
-    // Placeholder while waiting for XY-plotter to return bin
-    for (int i = 0; i < 2; ++i) {
-        LCD_SendData('.');
-        delay_ms(200);
-        LCD_SendData('.');
-        delay_ms(200);
-        LCD_SendData('.');
-        delay_ms(200);
-        LCD_SetCursor(0, 9);
-        LCD_SendData(' ');
-        LCD_SendData(' ');
-        LCD_SendData(' ');
-        LCD_SetCursor(0, 9);
-    }
+    char received;
+        while (1) {
+            if (UART1_TryReadChar(&received)) {
+                if (received == 'R') {
+                    break;
+                } else {}
+            }
+            XMC_Delay(100);
+        }
 
     return STAGE_ONE;
+}
+
+Stage_t Stage_Error(void) {
+        LCD_SendData('C');
+        LCD_SendData('o');
+        LCD_SendData('m');
+        LCD_SendData('m');
+        LCD_SendData('u');
+        LCD_SendData('n');
+        LCD_SendData('i');
+        LCD_SendData('c');
+        LCD_SendData('a');
+        LCD_SendData('t');
+        LCD_SendData('i');
+        LCD_SendData('o');
+        LCD_SendData('n');
+        LCD_SendData(' ');
+        LCD_SendData('e');
+        LCD_SendData('r');
+        LCD_SendData('r');
+        LCD_SendData('o');
+        LCD_SendData('r');
+        LCD_SendData('.');
+        while (1) {}
 }
 
 void Run_Stages(void) {
