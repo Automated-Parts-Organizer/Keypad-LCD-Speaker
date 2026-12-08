@@ -218,7 +218,7 @@ char binplaced;
 Stage_t StageOne(char *selected_bin) {
     LCD_SendCommand(ClearDisplay);
     delay_ms(5);
-    sound_play("TEST.WAV");
+    sound_play("STAGE1.WAV");
 
     const char prompt[] = "Which bin?   1-6";
     for (int i = 0; i < (int)(sizeof(prompt) - 1); ++i) {
@@ -253,7 +253,7 @@ Stage_t StageOne(char *selected_bin) {
                 } else {
                     // Invalid key pressed - implement interrupt instead of just if statement for invalid buttons
                     
-                    sound_play("TEST2.WAV");
+                    sound_play("BUZZ.WAV");
                     while (Keypad_GetKey() != '\0') {
                         delay_ms(10); // Prevent audio spam while held
                     }
@@ -267,7 +267,7 @@ Stage_t StageTwo(char selected_bin) {
     LCD_SendCommand(ClearDisplay);
     delay_ms(20);
 
-    sound_play("TEST2.WAV");
+    sound_play("STAGE2.WAV");
 
     int row = 1;
     int column = 1;
@@ -356,7 +356,7 @@ Stage_t StageThree(void) {
     LCD_SendCommand(ClearDisplay);
     delay_ms(20);
 
-    sound_play("TEST.WAV");
+    sound_play("STAGE3.WAV");
 
     LCD_SetCursor(0, 0);
     const char msg[] = "Fetching";
@@ -382,7 +382,7 @@ Stage_t StageThree(void) {
 Stage_t StageFour(void) {
     LCD_SendCommand(ClearDisplay);
     LCD_SendCommand(0x0C); // Cursor off
-    sound_play("TEST2.WAV");
+    sound_play("STAGE4.WAV");
 
     const char characterarray[] = "Return bin  ?";
     const char characterarray2[] = "(ENTER)";
@@ -446,7 +446,7 @@ Stage_t StageFive(void) {
     LCD_SendCommand(ClearDisplay);
     delay_ms(20);
 
-    sound_play("TEST.WAV");
+    sound_play("STAGE5.WAV");
 
     LCD_SetCursor(0, 0);
     const char msg[] = "Returning";

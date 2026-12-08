@@ -3,8 +3,7 @@
 * card driver. FatFs only knows "read block N" / "write block N"; this file
 * tells it how to do that with sd_spi.c.
 *
-* This REPLACES the template diskio.c that comes in the FatFs download.
-* Do not copy FatFs's own diskio.c into the project.
+* This replaces the template diskio.c that comes in the FatFs download.
 ******************************************************************************/
 #include "ff.h"
 #include "diskio.h"

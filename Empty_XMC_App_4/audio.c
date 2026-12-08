@@ -2,7 +2,7 @@
 * audio.c - WAV loader + DAC player. See audio.h for the big picture.
 *
 * Playback uses SysTick as the sample clock (16,000 ticks per second for a
-* 16 kHz file). Later we will move this to a hardware timer + DMA.
+* 16 kHz file).
 ******************************************************************************/
 #include "audio.h"
 #include "cybsp.h"
@@ -11,58 +11,62 @@
 #include <stdio.h>
 #include <string.h>
 
-#define AUDIO_DAC_CH    (0U)        /* DAC channel 0 = pin P14.8 */
-#define DAC_MID         (2048)      /* middle of 0..4095 = speaker at rest */
+#define AUDIO_DAC_CH    (0U)        //DAC channel 0 is pin P14.8
+#define DAC_MID         (2048)      //DAC takes 0-4095 since its 12 bit. so 2048 is middle which means speaker will be at rest (quiet) at this value
 
-/* The clip in memory, already converted to DAC numbers (0..4095) */
-static uint16_t s_buf[AUDIO_MAX_SAMPLES];
-static uint32_t s_loaded_len  = 0U;
-static uint32_t s_loaded_rate = 16000U;
+static uint16_t s_buf[AUDIO_MAX_SAMPLES]; //sound buffer w 32000 slots. The samples in here are alr converted to DAC numbers so playback doesnt have to do math, just copies
+static uint32_t s_loaded_len  = 0U; //how many slots hold an actual sound rn (like 1 second clip uses 16k slots)
+static uint32_t s_loaded_rate = 16000U; //sample rate from WAV file. sets how fast timer ticks
 
-/* Playback state, shared with the interrupt */
-static volatile uint32_t s_pos = 0U;
-static volatile uint32_t s_len = 0U;
-static volatile bool     s_playing = false;
+//NEED VOLATILE FOR THESE
+static volatile uint32_t s_pos = 0U; //sound position, aka the index into the buffer
+static volatile uint32_t s_len = 0U; //how long sound is aka where to stop
+static volatile bool     s_playing = false; //keep track if a sound is playing or not
 
-/* Kept static (not on the stack): the stack is only 2 KB */
-static FIL     s_file;
-static uint8_t s_chunk[512];
+static FIL     s_file; //FatFs thing, its basically ff's notebook on the open file like where it starts and how far we are
+static uint8_t s_chunk[512]; //a temp buffer for WAV data from the SD card before getting converted in DAC
+
+//THESE ALL NEED TO BE STATIC TO AVOID USING SPACE ON THE CHIP
 
 typedef struct
 {
-    uint16_t format;        /* 1 = plain PCM */
+    uint16_t format;
     uint16_t channels;
     uint16_t bits;
     uint32_t rate;
-    uint32_t data_size;     /* bytes of sound data */
+    uint32_t data_size;
 } wav_info_t;
 
 /*=============================================================================
-* Helpers
+* Helpers. Disclaimer: these functions were claude/AI generated, and it made sense to include them. It made everything make a lot more sense and honestly easier. all comments are still made by me to help anyone understand them and to prove i read through the code as well
+WAV files store multi-byte values little endian, so p[0] is LSB.
 *============================================================================*/
+
+//Example: bytes 0x80 0x3E get converted to 0x3E80 = 16000. this is for reading a 2 byte number from buffer
 static uint16_t rd16(const uint8_t *p)
 {
-    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8)); //shifts p1 8 to become MSB essentially since we read in big endian
 }
 
+//this is the same thing, except for a 4 bute number. 0x80 0x3E 0x00 0x00 -> 0x00003E80 = 16000
 static uint32_t rd32(const uint8_t *p)
 {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); //same process as before, just shift the later bits more to left since we using larger bit numbers
 }
 
-/* Convert a 16-bit sample (-32768..32767) to a DAC number (0..4095), with volume */
+//Convert a 16-bit sample (-32768..32767) to a DAC number (0..4095)
 static uint16_t to_dac(int32_t s16)
 {
-    int32_t v = DAC_MID + ((s16 / 16) / AUDIO_VOLUME_DIV);
-    if (v < 0)
+    int32_t v = DAC_MID + ((s16 / 16) / AUDIO_VOLUME_DIV); //squeeze the range from -32768 - 32767 to -2048 - 2047. Then divide it again by our volume divider. Ill probably change it to 1 for day of expo to make it loudest. DAC_MID shifts silence to 0
+    if (v < 0) //make sure it doest go below 0
     {
-        v = 0;
+        v = 0; //otherwise make it 0
     }
-    if (v > 4095)
+    if (v > 4095) //same for above 4095
     {
-        v = 4095;
+        v = 4095; //otherwise set it to max
     }
-    return (uint16_t)v;
+    return (uint16_t)v; //return the converted value
 }
 
 /*=============================================================================
@@ -70,22 +74,22 @@ static uint16_t to_dac(int32_t s16)
 *============================================================================*/
 void audio_init(void)
 {
-    /* Re-configure DAC channel 0 for "take numbers from me" mode.
-     * (The Device Configurator set it up for the sine pattern; we override that.) */
+
     XMC_DAC_CH_CONFIG_t cfg =
     {
-        .output_offset   = 0U,
-        .data_type       = XMC_DAC_CH_DATA_TYPE_UNSIGNED,
-        .output_scale    = XMC_DAC_CH_OUTPUT_SCALE_NONE,
-        .output_negation = XMC_DAC_CH_OUTPUT_NEGATION_DISABLED,
+        .output_offset   = 0U, //means dont add anything to our numbers
+        .data_type       = XMC_DAC_CH_DATA_TYPE_UNSIGNED, //choose unsigned to match DAC function converted
+        .output_scale    = XMC_DAC_CH_OUTPUT_SCALE_NONE, //turn it off since we take care of volume in to_dac
+        .output_negation = XMC_DAC_CH_OUTPUT_NEGATION_DISABLED, //dont do this. dont negate it
     };
 
-    XMC_DAC_Enable(XMC_DAC0);
-    XMC_DAC_CH_Init(XMC_DAC0, AUDIO_DAC_CH, &cfg);
-    XMC_DAC_CH_StartSingleValueMode(XMC_DAC0, AUDIO_DAC_CH);
-    XMC_DAC_CH_Write(XMC_DAC0, AUDIO_DAC_CH, DAC_MID);
+    XMC_DAC_Enable(XMC_DAC0); //turns on DAC peripheral
+    XMC_DAC_CH_Init(XMC_DAC0, AUDIO_DAC_CH, &cfg); //pass in the config settings and use channel 0 which maps to P14.8
+    XMC_DAC_CH_StartSingleValueMode(XMC_DAC0, AUDIO_DAC_CH); //just pass in channel 0 again
+    XMC_DAC_CH_Write(XMC_DAC0, AUDIO_DAC_CH, DAC_MID); //claude said i need this to make sure it starts at 2048 rather than 0? it says starting at 0 would jerk the speaker cone, making it pop. makes sense.
 }
 
+//this function is basically a test to make sure wiring works. Had claude generate it for me. Does a lot of math stuff including taking into account sine waves
 void audio_make_beep(void)
 {
     /* One cycle of a sine wave in 16 steps. At 16 kHz that is a 1 kHz tone. */
@@ -106,43 +110,39 @@ void audio_make_beep(void)
 
 /*=============================================================================
 * WAV loading
-*
-* A WAV file is a list of labeled "chunks". We need two of them:
-*   "fmt "  - the settings (sample rate, mono/stereo, 8/16 bit)
-*   "data"  - the actual samples
-* Other chunks (some programs add a "LIST" chunk with tags) are skipped.
+*   fmt aka settings
+*   data aka the actual samples
 *============================================================================*/
 static int wav_find_data(wav_info_t *w)
 {
-    uint8_t  hdr[16];
-    UINT     br;
-    bool     have_fmt = false;
+    uint8_t  hdr[16]; //scratch area for labels
+    UINT     br; //the bytes read, where FatFs tells us how many bytes it actually delivered
+    bool     have_fmt = false; //whether we have seen the settings part yet
 
     if ((f_read(&s_file, hdr, 12U, &br) != FR_OK) || (br != 12U) ||
-        (memcmp(hdr, "RIFF", 4) != 0) || (memcmp(hdr + 8, "WAVE", 4) != 0))
+        (memcmp(hdr, "RIFF", 4) != 0) || (memcmp(hdr + 8, "WAVE", 4) != 0)) //read the first 12 bytes and check if the read worked, if we actually read 12 bytes, bytes 0-3 are RIFF, and bytes 8-11 spell WAVE. like this is just how the file is formatted
     {
-        printf("    Not a WAV file (no RIFF/WAVE label)\r\n");
         return -1;
     }
 
     for (;;)
     {
-        if ((f_read(&s_file, hdr, 8U, &br) != FR_OK) || (br != 8U))
+        if ((f_read(&s_file, hdr, 8U, &br) != FR_OK) || (br != 8U)) //keep reading an 8 byte chunk and make sure we read okay and we got 8 bytes read
         {
-            printf("    WAV file ended before the sound data\r\n");
             return -1;
         }
 
-        uint32_t size = rd32(hdr + 4);
-        uint32_t skip = size + (size & 1U);     /* chunks are padded to even size */
+        uint32_t size = rd32(hdr + 4); //chunks length, read from bytes 4-7 of WAV file
+        uint32_t skip = size + (size & 1U); //how far to jump to reach next chunk. do a bitwise & to cover padding and even or odd 
 
-        if (memcmp(hdr, "fmt ", 4) == 0)
+        if (memcmp(hdr, "fmt ", 4) == 0) //find the settings chunk
         {
-            if ((size < 16U) || (f_read(&s_file, hdr, 16U, &br) != FR_OK) || (br != 16U))
+            if ((size < 16U) || (f_read(&s_file, hdr, 16U, &br) != FR_OK) || (br != 16U)) //make sure the read worked fine
             {
-                printf("    Bad 'fmt ' section\r\n");
                 return -1;
             }
+
+            //set the struct with settings in WAV file
             w->format   = rd16(hdr + 0);
             w->channels = rd16(hdr + 2);
             w->rate     = rd32(hdr + 4);
@@ -150,18 +150,17 @@ static int wav_find_data(wav_info_t *w)
             have_fmt    = true;
             skip       -= 16U;
         }
-        else if (memcmp(hdr, "data", 4) == 0)
+        else if (memcmp(hdr, "data", 4) == 0) //find the data part of it
         {
-            if (!have_fmt)
+            if (!have_fmt) //make sure we have all the settings first though
             {
-                printf("    'data' came before 'fmt '\r\n");
                 return -1;
             }
-            w->data_size = size;
-            return 0;                           /* file is now at the first sample */
+            w->data_size = size; //just set the size now
+            return 0;
         }
 
-        if (skip > 0U)
+        if (skip > 0U) //for any other chunk, skip past it
         {
             if (f_lseek(&s_file, f_tell(&s_file) + skip) != FR_OK)
             {
@@ -171,87 +170,78 @@ static int wav_find_data(wav_info_t *w)
     }
 }
 
+//this function is to actually load the whole clip
 int audio_load_wav(const char *path)
 {
+    //initialize variables
     wav_info_t w;
     UINT       br;
     FRESULT    fr;
 
-    s_loaded_len = 0U;
+    s_loaded_len = 0U; //set it to empty for now. this way, if loading fails partway, audio_play will see 0 and not play half loaded bad stuff
 
-    fr = f_open(&s_file, path, FA_READ);
-    if (fr != FR_OK)
+    fr = f_open(&s_file, path, FA_READ);//open the file to read it
+    if (fr != FR_OK) //make sure it read correctly
     {
-        printf("    Could not open %s (FatFs error %d)\r\n", path, (int)fr);
         return -1;
     }
 
-    if (wav_find_data(&w) != 0)
+    if (wav_find_data(&w) != 0) //make sure it reads the label correctly
     {
         (void)f_close(&s_file);
         return -1;
     }
-
-    printf("    %s: %lu Hz, %u channel(s), %u-bit\r\n",
-           path, (unsigned long)w.rate, (unsigned)w.channels, (unsigned)w.bits);
 
     if ((w.format != 1U) || (w.channels != 1U) || ((w.bits != 16U) && (w.bits != 8U)) ||
-        (w.rate < 4000U) || (w.rate > 48000U))
+        (w.rate < 4000U) || (w.rate > 48000U)) //the format must be correct. must be 16 or 8 bits, must be between 4k and 48kHz, must be ints, etc.
     {
-        printf("    Unsupported format. Re-export as WAV, mono, 16-bit PCM, 16000 Hz.\r\n");
         (void)f_close(&s_file);
         return -1;
     }
 
-    uint32_t bytes_per_sample = w.bits / 8U;
-    uint32_t total = w.data_size / bytes_per_sample;
-    if (total > AUDIO_MAX_SAMPLES)
+    uint32_t bytes_per_sample = w.bits / 8U; //16 bits is 2 bytes per sample
+    uint32_t total = w.data_size / bytes_per_sample; //divide it by 2
+    if (total > AUDIO_MAX_SAMPLES) //make sure it doesnt exceed length
     {
-        printf("    Clip is longer than memory holds; playing the first %lu samples\r\n",
-               (unsigned long)AUDIO_MAX_SAMPLES);
-        total = AUDIO_MAX_SAMPLES;
+        total = AUDIO_MAX_SAMPLES; //otherwise just keep up to 2 seconds
     }
 
-    /* Read 512 bytes at a time and convert each sample to a DAC number */
-    uint32_t n = 0U;
-    while (n < total)
+    uint32_t n = 0U; //variable to count samples stored so far
+    while (n < total) //while we havent reached the total yet
     {
-        uint32_t want = (total - n) * bytes_per_sample;
-        if (want > sizeof(s_chunk))
+        uint32_t want = (total - n) * bytes_per_sample; //the amount we want is the remaining samples multipleid by the amount of byts per sample
+        if (want > sizeof(s_chunk)) //make sure it doesnt exceed size
         {
             want = sizeof(s_chunk);
         }
-        fr = f_read(&s_file, s_chunk, (UINT)want, &br);
-        if ((fr != FR_OK) || (br == 0U))
+        fr = f_read(&s_file, s_chunk, (UINT)want, &br); //read the file
+        if ((fr != FR_OK) || (br == 0U)) //make sure it read all good
         {
             break;
         }
-        for (uint32_t i = 0U; (i + bytes_per_sample) <= br; i += bytes_per_sample)
+        for (uint32_t i = 0U; (i + bytes_per_sample) <= br; i += bytes_per_sample) //iterate through
         {
             int32_t s;
             if (bytes_per_sample == 2U)
             {
-                s = (int16_t)rd16(&s_chunk[i]);
+                s = (int16_t)rd16(&s_chunk[i]); //for 16-bit, read the numbers. use the reading 16 bit function that claude made earlier.
             }
             else
             {
-                s = ((int32_t)s_chunk[i] - 128) * 256;  /* 8-bit WAVs are 0..255 */
+                s = ((int32_t)s_chunk[i] - 128) * 256; //if its not 2 bytes, it will be 8-bit. just subtract 128 to get -128-127 and then multiply by 256 to get into 16-bit range
             }
-            s_buf[n++] = to_dac(s);
+            s_buf[n++] = to_dac(s); //now just call the to_dac function and add it to the buffer
         }
     }
-    (void)f_close(&s_file);
+    (void)f_close(&s_file); //close files
 
     if (n == 0U)
     {
-        printf("    No sound data could be read (FatFs error %d)\r\n", (int)fr);
         return -1;
     }
 
-    s_loaded_len  = n;
-    s_loaded_rate = w.rate;
-    printf("    Loaded %lu samples = %lu ms of sound\r\n",
-           (unsigned long)n, (unsigned long)((n * 1000U) / w.rate));
+    s_loaded_len  = n; //update the length
+    s_loaded_rate = w.rate; //and rate
     return 0;
 }
 
@@ -260,15 +250,15 @@ int audio_load_wav(const char *path)
 *============================================================================*/
 void audio_play(void)
 {
-    if (s_loaded_len == 0U)
+    if (s_loaded_len == 0U) //do nothing if nothing is loaded
     {
         return;
     }
-    SysTick->CTRL = 0U;                 /* stop any playback in progress */
-    s_pos     = 0U;
-    s_len     = s_loaded_len;
-    s_playing = true;
-    (void)SysTick_Config(SystemCoreClock / s_loaded_rate);
+    SysTick->CTRL = 0U; //turn systick off in case a sound is already playing
+    s_pos     = 0U; //set up now at position 0
+    s_len     = s_loaded_len; //stop at length
+    s_playing = true; //mark playing as true
+    (void)SysTick_Config(SystemCoreClock / s_loaded_rate); //now configure systick to be system clock / load rate to make sure we fire an interrupt at the perfect time
 }
 
 bool audio_is_busy(void)
@@ -276,17 +266,16 @@ bool audio_is_busy(void)
     return s_playing;
 }
 
-/* Runs once per sample (e.g. 16,000 times a second): one flipbook page */
 void SysTick_Handler(void)
 {
-    if (!s_playing)
+    if (!s_playing) //if somehow called while not playing, switch timer off and leave
     {
         SysTick->CTRL = 0U;
         return;
     }
 
-    XMC_DAC_CH_Write(XMC_DAC0, AUDIO_DAC_CH, s_buf[s_pos]);
-    s_pos++;
+    XMC_DAC_CH_Write(XMC_DAC0, AUDIO_DAC_CH, s_buf[s_pos]); //take the next sample from buffer and put it on the DAC
+    s_pos++; //move position forward
 
     if (s_pos >= s_len)
     {

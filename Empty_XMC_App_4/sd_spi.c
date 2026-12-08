@@ -1,3 +1,6 @@
+//DISCLAIMER: Lots of this file is AI generated. mainly reading the SD itself. Lots of the SPI protocols I was able to do just like we did in lab but implementing with SD I had to use claude a lot for this. 
+//I am obviously still going to go through it and annotate everything and make sure to understand it all
+
 /******************************************************************************
 * sd_spi.c - microSD card driver, SPI mode, bit-banged on plain GPIO pins.
 *
@@ -76,6 +79,7 @@ static uint32_t s_half_period = 0U;   /* CPU cycles per half clock period */
 /*=============================================================================
 * Timing (DWT cycle counter: counts CPU clock cycles, independent of SysTick)
 *============================================================================*/
+//turns on DWT cycle counter, which is built into ARM core and goes up by 1 every CPU clock tick. This file doesnt use systick, it has to use DWT. because systick can only be used by 1 thing per board.
 static void timer_init(void)
 {
     if ((DWT->CTRL & DWT_CTRL_CYCCNTENA_Msk) == 0U)
@@ -86,6 +90,7 @@ static void timer_init(void)
     }
 }
 
+//busy waits until the cycle counter has advanced by n ticks. it stretches each half of the SPI clock signal to the correct length
 static inline void wait_cycles(uint32_t n)
 {
     uint32_t start = DWT->CYCCNT;
@@ -94,11 +99,13 @@ static inline void wait_cycles(uint32_t n)
     }
 }
 
+//it answers if ms milliseconds have passed since start. it does it by comparing cycle counts. the card commands use it so code can give up rather than waiting forever on a card if it doesnt respond
 static bool timed_out(uint32_t start, uint32_t ms)
 {
     return (DWT->CYCCNT - start) >= (ms * (SystemCoreClock / 1000U));
 }
 
+//regular millisecond delay. it is the one timer thing that other files may use
 void sd_delay_ms(uint32_t ms)
 {
     timer_init();
@@ -108,6 +115,7 @@ void sd_delay_ms(uint32_t ms)
     }
 }
 
+//calculates how many CPU ticks each half of SPI should last.
 static void set_speed(uint32_t hz)
 {
     s_half_period = SystemCoreClock / (2U * hz);
@@ -116,9 +124,10 @@ static void set_speed(uint32_t hz)
 /*=============================================================================
 * Bit-banged SPI, mode 0 (clock idles low, data read on the rising edge)
 *============================================================================*/
+//set CS, CLK, and MOSI to push pull outputs and set MISO to input with pull up
 static void pins_init(void)
 {
-    XMC_GPIO_SetOutputHigh(SD_CS_PORT, SD_CS_PIN);      /* not selected */
+    XMC_GPIO_SetOutputHigh(SD_CS_PORT, SD_CS_PIN);
     XMC_GPIO_SetOutputLow(SD_SCK_PORT, SD_SCK_PIN);
     XMC_GPIO_SetOutputHigh(SD_MOSI_PORT, SD_MOSI_PIN);
 
@@ -128,7 +137,7 @@ static void pins_init(void)
     XMC_GPIO_SetMode(SD_MISO_PORT, SD_MISO_PIN, XMC_GPIO_MODE_INPUT_PULL_UP);
 }
 
-/* Send one byte and receive one byte at the same time */
+//use SPI. for each of the 8 bits for the next outgoing on MOSI, raise the clock, read the card's bit on MISO, and lower clock. Just like we learned in class. This uses the pins instead of the chips SPI hardware
 static uint8_t spi_xfer(uint8_t out)
 {
     uint8_t in = 0U;
@@ -163,13 +172,14 @@ static uint8_t spi_xfer(uint8_t out)
 /*=============================================================================
 * Card select / command helpers
 *============================================================================*/
+//raises CS to tell the card it is done talking, then send the extra byte of clock pulses for MISO
 static void deselect(void)
 {
     XMC_GPIO_SetOutputHigh(SD_CS_PORT, SD_CS_PIN);
     (void)spi_xfer(0xFFU);              /* extra clocks so the card lets go of MISO */
 }
 
-/* The card holds MISO low while busy and sends 0xFF when ready */
+//keep reading until card answers 0xff
 static bool wait_ready(uint32_t ms)
 {
     uint32_t start = DWT->CYCCNT;
@@ -183,6 +193,7 @@ static bool wait_ready(uint32_t ms)
     return false;
 }
 
+//lower CS to start talking
 static bool select_card(void)
 {
     XMC_GPIO_SetOutputLow(SD_CS_PORT, SD_CS_PIN);
@@ -195,7 +206,7 @@ static bool select_card(void)
     return false;
 }
 
-/* Send a 6-byte command, return the 1-byte "R1" reply (0xFF = no reply) */
+//sends a 6-byte SD command: command number, 4-byte argument, and checksum byte. then waits for reply
 static uint8_t send_cmd(uint8_t cmd, uint32_t arg)
 {
     uint8_t res;
@@ -249,6 +260,7 @@ static uint8_t send_cmd(uint8_t cmd, uint32_t arg)
     return res;
 }
 
+//wait for the card start token and then read len byts into buf
 static bool receive_block(uint8_t *buf, uint32_t len)
 {
     uint8_t token;
@@ -272,6 +284,7 @@ static bool receive_block(uint8_t *buf, uint32_t len)
     return true;
 }
 
+//wait until card is ready and send the start token and the 512 data bytes
 static bool send_block(const uint8_t *buf)
 {
     if (!wait_ready(500U))
@@ -291,6 +304,7 @@ static bool send_block(const uint8_t *buf)
 /*=============================================================================
 * Public functions
 *============================================================================*/
+//normal initializer. 
 int sd_init(void)
 {
     uint8_t ocr[4];
@@ -396,6 +410,7 @@ int sd_init(void)
     return 0;
 }
 
+//read 512 byte blocks starting at sector. it uses command 17 which is read single block. or it uses cmd 18 which is read multiple. then uses cmd12 to stop. older cards want byte address instead of block number, so multiplies by 512 for those
 int sd_read_blocks(uint8_t *buf, uint32_t sector, uint32_t count)
 {
     if ((s_card_type == 0U) || (count == 0U))
@@ -434,7 +449,7 @@ int sd_read_blocks(uint8_t *buf, uint32_t sector, uint32_t count)
     return (count == 0U) ? 0 : -1;
 }
 
-/* Note: write path is not used by the audio test yet (it only reads). */
+//writes blocks with CMD24 which is write single block. FatFs needs this
 int sd_write_blocks(const uint8_t *buf, uint32_t sector, uint32_t count)
 {
     if ((s_card_type == 0U) || (count == 0U))
@@ -458,6 +473,7 @@ int sd_write_blocks(const uint8_t *buf, uint32_t sector, uint32_t count)
     return (count == 0U) ? 0 : -1;
 }
 
+//selects the card and waits until it finishes any internal work, then deselects. FatFs needs this
 int sd_sync(void)
 {
     int result = select_card() ? 0 : -1;
