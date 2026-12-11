@@ -26,6 +26,9 @@ build/
 Debug/
 Release/
 *_build/
+.mtbqueryapi
+.ninja_log
+*.stackdump
 
 # Visual Studio Code
 openocd.tcl

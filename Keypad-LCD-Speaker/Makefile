@@ -42,7 +42,7 @@ TARGET=APP_KIT_XMC47_RELAX_V1
 #
 # If APPNAME is edited, ensure to update or regenerate launch
 # configurations for your IDE.
-APPNAME=mtb-example-xmc-empty-app
+APPNAME=Keypad-LCD-Speaker
 
 # Name of toolchain to use. Options include:
 #
